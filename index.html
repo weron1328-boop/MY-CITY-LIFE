@@ -1,1 +1,248 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Mini GTA — Toshkent Stories</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#1b1b1b;font-family:Arial,sans-serif}
+  canvas{display:block}
+  #hud{position:fixed;top:12px;left:12px;color:#fff;text-shadow:0 1px 3px #000;font-size:16px;pointer-events:none}
+  #stars{font-size:24px;color:#ffd700;letter-spacing:3px}
+  #hint{position:fixed;bottom:12px;left:12px;color:#eee;background:rgba(0,0,0,.5);padding:8px 12px;border-radius:8px;font-size:13px}
+  #msg{position:fixed;top:38%;left:50%;transform:translate(-50%,-50%);color:#fff;font-size:44px;font-weight:bold;
+       text-shadow:0 2px 10px #000;opacity:0;transition:opacity .5s;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><div id="stars"></div><div id="info"></div></div>
+<div id="hint">WASD / стрелкалар — ҳаракат &nbsp;|&nbsp; E — машина Carlамотга кириш/чиқиш &nbsp;|&nbsp; Эслатма: одамларни эзманг, полис келади! 😅</div>
+<div id="msg"></div>
+<script>
+"use strict";
+const cvs=document.getElementById('c'),ctx=cvs.getContext('2d');
+function resize(){cvs.width=innerWidth;cvs.height=innerHeight;}
+addEventListener('resize',resize);resize();
 
+const TILE=280,ROADW=70,N=12,W=N*TILE;
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
+  if(e.code==='KeyE')toggleCar();});
+addEventListener('keyup',e=>keys[e.code]=false);
+
+// ================== SHAHAR ==================
+const buildings=[],parks=[],trees=[];
+const bc=['#8d6e63','#a1887f','#78909c','#90a4ae','#b0bec5','#a3a380','#c9a66b','#795548'];
+for(let bx=0;bx<N;bx++)for(let by=0;by<N;by++){
+  const x0=bx*TILE+ROADW/2+10,y0=by*TILE+ROADW/2+10,s=TILE-ROADW-20;
+  if(Math.random()<0.18){
+    parks.push({x:x0,y:y0,w:s,h:s});
+    for(let i=0;i<7;i++)trees.push({x:x0+15+Math.random()*(s-30),y:y0+15+Math.random()*(s-30),r:9+Math.random()*9});
+  } else buildings.push({x:x0,y:y0,w:s*(0.75+Math.random()*0.25),h:s*(0.75+Math.random()*0.25),c:bc[Math.random()*bc.length|0]});
+}
+function inBuilding(x,y,pad=0){
+  for(const b of buildings)if(x>b.x-pad&&x<b.x+b.w+pad&&y>b.y-pad&&y<b.y+b.h+pad)return true;
+  return false;
+}
+
+// ================== O'YINCHI, MASHINALAR ==================
+const player={x:W/2,y:W/2,ang:0,car:null};
+const carColors=['#e53935','#1e88e5','#43a047','#fb8c00','#8e24aa','#00acc1','#fdd835','#616161'];
+function laneOffsets(dx,dy){if(dx)return{x:0,y:dx>0?13:-13};return{x:dy<0?13:-13,y:0};}
+let cars=[];
+for(let i=0;i<28;i++){
+  const vert=Math.random()<.5,k=Math.random()*N|0,dir=Math.random()<.5?1:-1;
+  let x,y,dx=0,dy=0;
+  if(vert){dy=dir;x=k*TILE+(dir<0?13:-13);y=Math.random()*W;}
+  else{dx=dir;y=k*TILE+(dir>0?13:-13);x=Math.random()*W;}
+  cars.push({x,y,dx,dy,sp:1.4+Math.random(),c:carColors[Math.random()*carColors.length|0],type:'traffic',ang:0});
+}
+function updateTraffic(c){
+  const nx=c.x+c.dx*c.sp,ny=c.y+c.dy*c.sp;
+  const crossed=(c.dx&&Math.floor(nx/TILE)!==Math.floor(c.x/TILE))||(c.dy&&Math.floor(ny/TILE)!==Math.floor(c.y/TILE));
+  if(crossed){
+    const k=Math.round((c.dx?nx:ny)/TILE);
+    const must=(k<=0&&(c.dx<0||c.dy<0))||(k>=N&&(c.dx>0||c.dy>0));
+    if(must||Math.random()<.3)turnCar(c,k);else{c.x=nx;c.y=ny;}
+  }else{c.x=nx;c.y=ny;}
+  c.x=Math.max(5,Math.min(W-5,c.x));c.y=Math.max(5,Math.min(W-5,c.y));
+  c.ang=Math.atan2(c.dy,c.dx);
+}
+function turnCar(c,k){
+  const opts=c.dx?[[0,1],[0,-1]]:[[1,0],[-1,0]];
+  opts.sort(()=>Math.random()-.5);
+  for(const[ndx,ndy]of opts){
+    if(ndy<0&&c.y<20)continue; if(ndy>0&&c.y>W-20)continue;
+    if(ndx<0&&c.x<20)continue; if(ndx>0&&c.x>W-20)continue;
+    const o=laneOffsets(ndx,ndy);
+    if(ndy)c.x=k*TILE+o.x; else c.y=k*TILE+o.y;
+    c.dx=ndx;c.dy=ndy;return;
+  }
+  c.dx=-c.dx;c.dy=-c.dy;const o=laneOffsets(c.dx,c.dy);
+  if(c.dx)c.y=k*TILE+o.y; else c.x=k*TILE+o.x;
+}
+
+// ================== PESHODAMLAR ==================
+function newPed(){let x,y,i=0;do{x=Math.random()*W;y=Math.random()*W;i++;}while(inBuilding(x,y,6)&&i<60);
+  return{x,y,dx:0,dy:0,t:0};}
+const peds=[];for(let i=0;i<45;i++)peds.push(newPed());
+function updatePed(p){
+  if(--p.t<=0){p.t=60+Math.random()*140;const a=Math.random()*Math.PI*2;p.dx=Math.cos(a);p.dy=Math.sin(a);}
+  const nx=p.x+p.dx*.7,ny=p.y+p.dy*.7;
+  if(nx<0||ny<0||nx>W||ny>W||inBuilding(nx,ny)){p.dx=-p.dx;p.dy=-p.dy;}else{p.x=nx;p.y=ny;}
+}
+
+// ================== POLIS VA QIDIRUV ==================
+let police=[],wanted=0,crimeCool=0,bustedT=0;
+function spawnPolice(){
+  const a=Math.random()*Math.PI*2,d=500+Math.random()*300;
+  let x=Math.max(20,Math.min(W-20,player.tx()+Math.cos(a)*d));
+  let y=Math.max(20,Math.min(W-20,player.ty()+Math.sin(a)*d));
+  if(inBuilding(x,y,15))return;
+  police.push({x,y,ang:0,sp:0,c:'#263238',type:'police'});
+}
+player.tx=()=>player.car?player.car.x:player.x;
+player.ty=()=>player.car?player.car.y:player.y;
+function crime(n){wanted=Math.min(5,wanted+n);crimeCool=0;}
+function updatePolice(p){
+  const ta=Math.atan2(player.ty()-p.y,player.tx()-p.x);
+  let d=ta-p.ang;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;
+  p.ang+=Math.max(-.06,Math.min(.06,d));
+  p.sp=Math.min(6.2,p.sp+.06);
+  const nx=p.x+Math.cos(p.ang)*p.sp,ny=p.y+Math.sin(p.ang)*p.sp;
+  if(inBuilding(nx,ny,12)){p.ang+=.9;p.sp=1;}else{p.x=nx;p.y=ny;}
+  const dx=player.tx()-p.x,dy=player.ty()-p.y;
+  if(Math.hypot(dx,dy)<28){
+    if(!player.car)busted();
+    else if(Math.abs(player.car.sp)<2){if(++bustedT>60)busted();}
+  }else bustedT=Math.max(0,bustedT-1);
+}
+function busted(){
+  showMsg("USHRANDING! 🚔");
+  player.car&&(player.car.type='parked');
+  player.car=null;police=[];wanted=0;bustedT=0;
+  player.x=W/2;player.y=W/2;
+}
+
+// ================== CHIQISH/KIRISH (E) ==================
+function toggleCar(){
+  if(player.car){const c=player.car;
+    player.x=c.x+Math.cos(c.ang+Math.PI/2)*24;player.y=c.y+Math.sin(c.ang+Math.PI/2)*24;
+    c.type='parked';c.sp=0;player.car=null;return;}
+  let best=null,bd=60;
+  for(const c of cars){const d=Math.hypot(c.x-player.x,c.y-player.y);if(d<bd){bd=d;best=c;}}
+  if(best){if(best.type==='police')crime(1);
+    best.type='player';best.sp=0;best.ang=best.dx||best.dy?Math.atan2(best.dy,best.dx):0;
+    player.car=best;}
+}
+
+// ================== YANGILASH ==================
+let msgTimer=0;
+function showMsg(t){const m=document.getElementById('msg');m.textContent=t;m.style.opacity=1;msgTimer=90;}
+function update(){
+  if(player.car){ // --- haydash ---
+    const c=player.car;
+    const acc=(keys.ArrowUp||keys.KeyW)?.09:(keys.ArrowDown||keys.KeyS?-.12:0);
+    c.sp+=acc;c.sp=Math.max(-3,Math.min(7.5,c.sp));c.sp*=.995;
+    const st=(keys.ArrowLeft||keys.KeyA?1:0)-(keys.ArrowRight||keys.KeyD?1:0);
+    c.ang+=st*.045*Math.min(1,Math.abs(c.sp)/3)*(c.sp<0?-1:1);
+    const nx=c.x+Math.cos(c.ang)*c.sp,ny=c.y+Math.sin(c.ang)*c.sp;
+    if(inBuilding(nx,ny,12)||nx<15||ny<15||nx>W-15||ny>W-15){c.sp*=-.3;}
+    else{c.x=nx;c.y=ny;}
+    // peshodamlarni ezish
+    if(Math.abs(c.sp)>3)for(const p of peds){
+      if(Math.hypot(p.x-c.x,p.y-c.y)<22){Object.assign(p,newPed());crime(1);showMsg("QIDIRUV! ★");}
+    }
+  }else{ // --- piyoda ---
+    const s=2.2;
+    let mx=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
+    let my=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);
+    if(mx||my){const l=Math.hypot(mx,my);player.ang=Math.atan2(my,mx);
+      const nx=player.x+mx/l*s,ny=player.y+my/l*s;
+      if(!inBuilding(nx,ny,8)&&nx>8&&ny>8&&nx<W-8&&ny<W-8){player.x=nx;player.y=ny;}}
+  }
+  for(const c of cars)if(c.type!=='parked'&&c!==player.car)updateTraffic(c);
+  for(const c of cars){ // trafik ham peshodamni uzoq qilmaydi
+    if(c!==player.car&&c.type!=='parked'&&Math.abs(c.dx||c.dy)>0&&Math.hypot(c.dx,c.dy)*c.sp>2)
+      for(const p of peds)if(Math.hypot(p.x-c.x,p.y-c.y)<20){Object.assign(p,newPed());}
+  }
+  for(const p of peds)updatePed(p);
+  // polis
+  crimeCool++;
+  if(wanted>0){
+    if(police.length<wanted&&Math.random()<.02)spawnPolice();
+    for(const p of police)updatePolice(p);
+    if(crimeCool>1200&&wanted>0){wanted--;crimeCool=600;}
+  }else police=[];
+  if(msgTimer>0&&--msgTimer===0)document.getElementById('msg').style.opacity=0;
+  document.getElementById('stars').textContent='★'.repeat(wanted)+'☆'.repeat(5-wanted);
+}
+
+// ================== CHIZISH ==================
+function drawCar(c){
+  ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.ang);
+  ctx.fillStyle=c.c;ctx.fillRect(-17,-9,34,18);
+  ctx.fillStyle='rgba(180,220,255,.85)';ctx.fillRect(3,-7,8,14);
+  ctx.fillStyle='#222';ctx.fillRect(-15,-10,6,3);ctx.fillRect(-15,7,6,3);
+  ctx.fillRect(9,-10,6,3);ctx.fillRect(9,7,6,3);
+  if(c.type==='police'){ctx.fillStyle='#fff';ctx.fillRect(-9,-9,10,18);
+    ctx.fillStyle='#1e88e5';ctx.fillRect(-9,-3,10,6);}
+  ctx.restore();
+}
+function draw(){
+  const camX=Math.max(0,Math.min(W-cvs.width,player.tx()-cvs.width/2));
+  const camY=Math.max(0,Math.min(W-cvs.height,player.ty()-cvs.height/2));
+  ctx.fillStyle='#2e7d32';ctx.fillRect(0,0,cvs.width,cvs.height);
+  ctx.save();ctx.translate(-camX,-camY);
+  // yo'llar
+  ctx.fillStyle='#37474f';
+  for(let k=0;k<=N;k++){
+    ctx.fillRect(0,k*TILE-ROADW/2,W,ROADW);
+    ctx.fillRect(k*TILE-ROADW/2,0,ROADW,W);
+  }
+  ctx.strokeStyle='#fdd835';ctx.setLineDash([18,14]);ctx.lineWidth=3;
+  for(let k=0;k<=N;k++){
+    ctx.beginPath();ctx.moveTo(0,k*TILE);ctx.lineTo(W,k*TILE);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(k*TILE,0);ctx.lineTo(k*TILE,W);ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  // parklar
+  for(const p of parks){ctx.fillStyle='#388e3c';ctx.fillRect(p.x,p.y,p.w,p.h);}
+  for(const t of trees){ctx.fillStyle='#1b5e20';ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,7);ctx.fill();}
+  // binolar
+  for(const b of buildings){
+    ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(b.x+6,b.y+6,b.w,b.h);
+    ctx.fillStyle=b.c;ctx.fillRect(b.x,b.y,b.w,b.h);
+    ctx.fillStyle='rgba(255,255,255,.15)';ctx.fillRect(b.x,b.y,b.w,6);
+  }
+  // peshodamlar
+  for(const p of peds){ctx.fillStyle='#ffcc80';ctx.beginPath();ctx.arc(p.x,p.y,6,0,7);ctx.fill();}
+  for(const c of cars)drawCar(c);
+  for(const p of police)drawCar(p);
+  if(!player.car){ // piyoda o'yinchi
+    ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.ang);
+    ctx.fillStyle='#ffd54f';ctx.beginPath();ctx.arc(0,0,8,0,7);ctx.fill();
+    ctx.fillStyle='#1565c0';ctx.fillRect(3,-3,7,6);
+    ctx.restore();
+  }
+  ctx.restore();
+  // minimapa
+  const ms=140,mx=cvs.width-ms-14,my=cvs.height-ms-14;
+  ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(mx,my,ms,ms);
+  const sc=ms/W;
+  ctx.fillStyle='#444';for(const b of buildings)ctx.fillRect(mx+b.x*sc,my+b.y*sc,Math.max(2,b.w*sc),Math.max(2,b.h*sc));
+  ctx.fillStyle='#4fc3f7';ctx.fillRect(mx+player.tx()*sc-2,my+player.ty()*sc-2,5,5);
+  ctx.fillStyle='#ff5252';for(const p of police)ctx.fillRect(mx+p.x*sc-2,my+p.y*sc-2,5,5);
+  document.getElementById('info').textContent=player.car?('Tezlik: '+Math.round(Math.abs(player.car.sp)*28)+' km/soat'):'Piyoda rejim';
+}
+
+let last=0;
+function loop(t){
+  if(t-last>1000/60){last=t;update();draw();}
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
