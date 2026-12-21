@@ -2,59 +2,57 @@
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vazifa Tracker</title>
+  <title>Budjet Hisoblagich</title>
   <style>
     body{font-family:sans-serif;max-width:500px;margin:0 auto;padding:12px}
-    input{width:70%;padding:8px}
-    button{padding:8px 12px}
-    ul{list-style:none;padding:0}
-    li{padding:8px;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center}
-    .done{text-decoration:line-through;color:#888}
+    input,select{padding:8px;width:100%;margin-bottom:8px;box-sizing:border-box}
+    button{padding:8px 12px;background:#007bff;color:#fff;border:none;cursor:pointer}
+    .balance{font-size:24px;font-weight:bold;margin:12px 0;color:#28a745}
+    .history{margin-top:16px}
+    .item{padding:6px;border-bottom:1px solid #eee;display:flex;justify-content:space-between}
   </style>
 </head>
 <body>
-  <h2>📋 Vazifalar</h2>
-  <input id="taskInput" placeholder="Yangi vazifa...">
-  <button onclick="addTask()">Qo'shish</button>
-  <ul id="taskList"></ul>
+  <h2>💰 Budjet</h2>
+  <div>
+    <input id="amount" type="number" placeholder="Summa">
+    <select id="type"><option value="income">Kiritish</option><option value="expense">Chiqish</option></select>
+    <input id="desc" placeholder="Izoh">
+    <button onclick="addTransaction()">Qo'shish</button>
+  </div>
+  <div class="balance">0 so'm</div>
+  <div class="history" id="history"></div>
 
   <script>
-    const list = document.getElementById('taskList');
-    const input = document.getElementById('taskInput');
-    let tasks = JSON.parse(localStorage.getItem('tasks')) || ;
+    const historyEl = document.getElementById('history');
+    const balanceEl = document.querySelector('.balance');
+    let transactions = JSON.parse(localStorage.getItem('transactions')) || ;
 
     function render() {
-      list.innerHTML = '';
-      tasks.forEach((t,i) => {
-        const li = document.createElement('li');
-        li.innerHTML = `<span class="${t.done?'done':''}">${t.text}</span>
-                        <button onclick="toggle(\${i})">✔</button>
-                        <button onclick="remove(\${i})">✕</button>`;
-        list.appendChild(li);
+      historyEl.innerHTML = '';
+      let balance = 0;
+      transactions.forEach(t => {
+        const cls = t.type === 'income' ? 'text-success' : 'text-danger';
+        const li = document.createElement('div');
+        li.className = 'item';
+        li.innerHTML = `<span>${t.desc} (${t.type})</span> <span>\${t.amount} so'm</span>`;
+        historyEl.appendChild(li);
+        balance += t.type === 'income' ? t.amount : -t.amount;
       });
+      balanceEl.textContent = balance + ' so\'m';
     }
 
-    function addTask() {
-      if(input.value.trim()) {
-        tasks.push({text:input.value,done:false});
-        input.value = '';
-        saveAndRender();
+    function addTransaction() {
+      const amount = parseFloat(document.getElementById('amount').value);
+      const type = document.getElementById('type').value;
+      const desc = document.getElementById('desc').value;
+      if(amount && desc) {
+        transactions.push({amount,type,desc});
+        localStorage.setItem('transactions',JSON.stringify(transactions));
+        document.getElementById('amount').value = '';
+        document.getElementById('desc').value = '';
+        render();
       }
-    }
-
-    function toggle(i) {
-      tasks[i].done = !tasks[i].done;
-      saveAndRender();
-    }
-
-    function remove(i) {
-      tasks.splice(i,1);
-      saveAndRender();
-    }
-
-    function saveAndRender() {
-      localStorage.setItem('tasks',JSON.stringify(tasks));
-      render();
     }
 
     render();
